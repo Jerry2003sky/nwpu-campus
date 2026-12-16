@@ -370,3 +370,72 @@ def test_public_api_exports_and_version_match_pyproject() -> None:
         assert len(exports) == len(set(exports)), f"{mod_name}.__all__ has duplicate names"
         missing = [name for name in exports if not hasattr(mod, name)]
         assert not missing, f"{mod_name}.__all__ lists missing symbols: {missing}"
+
+
+def test_installer_scripts_and_readme_contracts() -> None:
+    import stat
+    import tomllib
+
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    repo_url = pyproject["project"]["urls"]["Repository"].rstrip("/")
+    expected_zip = f"{repo_url}/archive/refs/heads/main.zip"
+
+    sh_path = ROOT / "scripts" / "install.sh"
+    ps1_path = ROOT / "scripts" / "install.ps1"
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert sh_path.is_file() and ps1_path.is_file()
+    sh_bytes = sh_path.read_bytes()
+    ps1_bytes = ps1_path.read_bytes()
+
+    assert b"\r" not in sh_bytes, "scripts/install.sh must use LF line endings"
+    assert sh_bytes.startswith(b"#!/bin/sh\n"), "scripts/install.sh must start with POSIX #!/bin/sh"
+    assert sh_bytes.isascii(), "scripts/install.sh must be pure ASCII"
+    assert ps1_bytes.isascii(), "scripts/install.ps1 must be pure ASCII (no BOM/non-ASCII for Windows PS 5.1)"
+    if os.name != "nt":
+        assert sh_path.stat().st_mode & stat.S_IXUSR, "scripts/install.sh must be executable"
+
+    sh_text = sh_bytes.decode("ascii")
+    ps1_text = ps1_bytes.decode("ascii")
+
+    # PS 5.1 compatibility: forbid PS 7-only operators and any `exit` keyword (breaks `irm | iex`).
+    assert "??" not in ps1_text and "&&" not in ps1_text and "||" not in ps1_text
+    ps1_no_comments = "\n".join(line.split("#", 1)[0] for line in ps1_text.splitlines())
+    ps1_no_strings = re.sub(r"'[^']*'|\"[^\"]*\"", "", ps1_no_comments)
+    assert not re.search(r"(?<![A-Za-z0-9_-])exit\b", ps1_no_strings, flags=re.IGNORECASE), (
+        "install.ps1 must not call exit (breaks irm | iex)"
+    )
+
+    # Default archive URL stays single-source-of-truth across pyproject, scripts, and README.
+    assert expected_zip in sh_text
+    assert expected_zip in ps1_text
+    assert expected_zip in readme
+
+    # Raw script URLs in README resolve to tracked files in this repo.
+    raw_prefix = repo_url.replace("https://github.com/", "https://raw.githubusercontent.com/") + "/main/"
+    raw_refs = re.findall(re.escape(raw_prefix) + r"([^\s\"'`)]+)", readme)
+    assert "scripts/install.sh" in raw_refs and "scripts/install.ps1" in raw_refs
+    for rel in raw_refs:
+        assert (ROOT / rel).is_file(), f"README raw URL points to missing file: {rel}"
+
+    # Safety allowlist for URLs and forbidden commands inside installer scripts.
+    allowed_url_prefixes = (f"{repo_url}/", "https://astral.sh/uv/")
+    forbidden_patterns = (
+        r"\bsudo\b",
+        r"\bplaywright\s+install\b",
+        r"--force\b",
+        r"--reinstall\b",
+        r"\bauth\s+logout\b",
+        r"\bnwpu-campus\s+status\b",
+    )
+    for label, text in (("install.sh", sh_text), ("install.ps1", ps1_text)):
+        for url in re.findall(r"https?://[^\s'\"`)]+", text):
+            assert url.startswith(allowed_url_prefixes), f"{label} has disallowed URL: {url}"
+        for pat in forbidden_patterns:
+            assert not re.search(pat, text), f"{label} matches forbidden pattern {pat!r}"
+
+    # AI-assisted install prompt in README must keep the credential boundary explicit.
+    text_blocks = re.findall(r"```text\n(.*?)```", readme, flags=re.S)
+    assert text_blocks, "README.md should include an AI-assisted install prompt block"
+    prompt_block = "\n".join(text_blocks)
+    assert "auth login" in prompt_block and "密码" in prompt_block and expected_zip in prompt_block

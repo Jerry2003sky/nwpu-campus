@@ -44,3 +44,193 @@ jobs:
 
       - name: CLI smoke check
         run: nwpu-campus --help
+
+  installer:
+    name: Installer (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: ubuntu-sh
+            os: ubuntu-latest
+            kind: posix
+          - label: macos-sh
+            os: macos-latest
+            kind: posix
+          - label: windows-ps5
+            os: windows-latest
+            kind: win-ps5
+          - label: windows-pwsh
+            os: windows-latest
+            kind: win-pwsh
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Lint install.sh with shellcheck (Ubuntu)
+        if: matrix.label == 'ubuntu-sh'
+        run: shellcheck scripts/install.sh
+
+      - name: Build local archive from current commit
+        shell: bash
+        run: git archive --format=zip --prefix=nwpu-campus-main/ -o "$RUNNER_TEMP/nwpu-campus-main.zip" HEAD
+
+      - name: Verify POSIX installer (cold-start, idempotency, uv reuse, symlinks)
+        if: matrix.kind == 'posix'
+        shell: bash
+        run: |
+          set -euo pipefail
+          REAL_UV=$(command -v uv)
+          ISO="$RUNNER_TEMP/iso-posix"
+          rm -rf "$ISO"
+          mkdir -p "$ISO/home" "$ISO/tools" "$ISO/bin" "$ISO/cache" "$ISO/tmp"
+
+          # Local uv installer fixture that copies setup-uv's real binary into $HOME/.local/bin/uv.
+          cat <<EOF > "$ISO/uv-install.sh"
+          #!/bin/sh
+          set -eu
+          mkdir -p "\$HOME/.local/bin"
+          cp "$REAL_UV" "\$HOME/.local/bin/uv"
+          chmod +x "\$HOME/.local/bin/uv"
+          EOF
+          chmod +x "$ISO/uv-install.sh"
+
+          # Build PATH without uv or pipx to exercise true cold-start installer branch.
+          CLEAN_PATH=""
+          IFS=':' read -ra PARTS <<< "$PATH"
+          for d in "${PARTS[@]}"; do
+            if [ -n "$d" ] && [ ! -x "$d/uv" ] && [ ! -x "$d/pipx" ]; then
+              CLEAN_PATH="${CLEAN_PATH:+$CLEAN_PATH:}$d"
+            fi
+          done
+
+          export HOME="$ISO/home"
+          export UV_TOOL_DIR="$ISO/tools"
+          export UV_TOOL_BIN_DIR="$ISO/bin"
+          export UV_CACHE_DIR="$ISO/cache"
+          export UV_PYTHON_DOWNLOADS=never
+          export TMPDIR="$ISO/tmp"
+          export NWPU_CAMPUS_SOURCE="$RUNNER_TEMP/nwpu-campus-main.zip"
+          export NWPU_CAMPUS_UV_INSTALLER="$ISO/uv-install.sh"
+          export NWPU_CAMPUS_SKILL="claude-code,cursor"
+
+          # 1. Cold start via stdin pipe (simulates `curl | sh`).
+          PATH="$CLEAN_PATH" /bin/sh < scripts/install.sh
+          test -x "$HOME/.local/bin/uv"
+          test -x "$ISO/bin/nwpu-campus"
+          "$ISO/bin/nwpu-campus" --version | grep -q '^nwpu-campus '
+          test -f "$HOME/.agents/skills/nwpu-campus/SKILL.md"
+          test -L "$HOME/.claude/skills/nwpu-campus"
+          test -L "$HOME/.cursor/skills/nwpu-campus"
+
+          # 2. Idempotent re-run must skip CLI and preserve existing skill files.
+          echo "keep" > "$HOME/.agents/skills/nwpu-campus/.sentinel"
+          BEFORE=$(cat "$ISO/tools/nwpu-campus/uv-receipt.toml")
+          OUT=$(PATH="$CLEAN_PATH" /bin/sh < scripts/install.sh)
+          printf '%s\n' "$OUT" | grep -q "skipping CLI install"
+          test "$(cat "$ISO/tools/nwpu-campus/uv-receipt.toml")" = "$BEFORE"
+          test "$(cat "$HOME/.agents/skills/nwpu-campus/.sentinel")" = "keep"
+
+          # 2b. README skill upgrade flow: delete canonical while keeping symlinks, re-run restores canonical.
+          rm -rf "$HOME/.agents/skills/nwpu-campus"
+          PATH="$CLEAN_PATH" /bin/sh < scripts/install.sh
+          test -f "$HOME/.agents/skills/nwpu-campus/SKILL.md"
+          test -L "$HOME/.claude/skills/nwpu-campus"
+          test -f "$HOME/.claude/skills/nwpu-campus/SKILL.md"
+
+          # 3. Remove CLI while keeping uv: verify existing uv is reused without re-installing uv.
+          rm -rf "$ISO/bin/nwpu-campus" "$ISO/tools/nwpu-campus"
+          UV_MTIME=$(python3 -c 'import os,sys; print(os.stat(sys.argv[1]).st_mtime_ns)' "$HOME/.local/bin/uv")
+          OUT2=$(PATH="$CLEAN_PATH" NWPU_CAMPUS_SKILL=none /bin/sh < scripts/install.sh)
+          printf '%s\n' "$OUT2" | grep -q "Reusing existing uv"
+          test "$(python3 -c 'import os,sys; print(os.stat(sys.argv[1]).st_mtime_ns)' "$HOME/.local/bin/uv")" = "$UV_MTIME"
+
+      - name: Verify Windows PowerShell 5.1 / 7 installer (-File and iex, Junctions, idempotency)
+        if: matrix.kind == 'win-ps5' || matrix.kind == 'win-pwsh'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $targetShell = if ('${{ matrix.kind }}' -eq 'win-ps5') { 'powershell.exe' } else { 'pwsh.exe' }
+          $realUv = (Get-Command uv).Source
+          $iso = Join-Path $env:RUNNER_TEMP 'iso-win'
+          if (Test-Path $iso) { Remove-Item -LiteralPath $iso -Recurse -Force }
+          $homeDir = Join-Path $iso 'home'
+          $toolsDir = Join-Path $iso 'tools'
+          $binDir = Join-Path $iso 'bin'
+          $cacheDir = Join-Path $iso 'cache'
+          New-Item -ItemType Directory -Path $homeDir, $toolsDir, $binDir, $cacheDir -Force | Out-Null
+
+          $uvFixture = Join-Path $iso 'uv-install.ps1'
+          @"
+          `$dst = Join-Path `$env:USERPROFILE '.local\bin'
+          New-Item -ItemType Directory -Path `$dst -Force | Out-Null
+          Copy-Item -LiteralPath '$realUv' -Destination (Join-Path `$dst 'uv.exe') -Force
+          "@ | Set-Content -LiteralPath $uvFixture -Encoding ASCII
+
+          $cleanPath = ($env:Path -split ';' | Where-Object {
+            $_ -and
+            -not (Test-Path -LiteralPath (Join-Path $_ 'uv.exe')) -and
+            -not (Test-Path -LiteralPath (Join-Path $_ 'pipx.exe'))
+          }) -join ';'
+
+          $env:Path = $cleanPath
+          $env:USERPROFILE = $homeDir
+          $env:UV_TOOL_DIR = $toolsDir
+          $env:UV_TOOL_BIN_DIR = $binDir
+          $env:UV_CACHE_DIR = $cacheDir
+          $env:UV_PYTHON_DOWNLOADS = 'never'
+          $env:NWPU_CAMPUS_SOURCE = Join-Path $env:RUNNER_TEMP 'nwpu-campus-main.zip'
+          $env:NWPU_CAMPUS_UV_INSTALLER = $uvFixture
+          $env:NWPU_CAMPUS_SKILL = 'claude-code,cursor'
+
+          # 1. Cold start via -File
+          & $targetShell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
+          if ($LASTEXITCODE -ne 0) { throw "First install failed ($LASTEXITCODE)" }
+          $cliExe = Join-Path $binDir 'nwpu-campus.exe'
+          if (-not (Test-Path -LiteralPath $cliExe)) { throw 'Missing nwpu-campus.exe' }
+          $ver = & $cliExe --version
+          if ($ver -notlike 'nwpu-campus *') { throw "Unexpected version: $ver" }
+          $canon = Join-Path $homeDir '.agents\skills\nwpu-campus'
+          if (-not (Test-Path -LiteralPath (Join-Path $canon 'SKILL.md'))) { throw 'Missing canonical SKILL.md' }
+          $claudeLink = Join-Path $homeDir '.claude\skills\nwpu-campus'
+          $cursorLink = Join-Path $homeDir '.cursor\skills\nwpu-campus'
+          if ((Get-Item -LiteralPath $claudeLink -Force).LinkType -ne 'Junction') { throw 'Expected claude-code skill to be a Junction' }
+          if ((Get-Item -LiteralPath $cursorLink -Force).LinkType -ne 'Junction') { throw 'Expected cursor skill to be a Junction' }
+          if (-not (Test-Path -LiteralPath (Join-Path $claudeLink 'SKILL.md'))) { throw 'Missing claude skill' }
+          if (-not (Test-Path -LiteralPath (Join-Path $cursorLink 'SKILL.md'))) { throw 'Missing cursor skill' }
+
+          # 2. Idempotent re-run via iex-equivalent scriptblock (verifies no bare exit / no session leak)
+          Set-Content -LiteralPath (Join-Path $canon '.sentinel') -Value 'keep' -Encoding ASCII
+          $receiptPath = Join-Path $toolsDir 'nwpu-campus\uv-receipt.toml'
+          $beforeReceipt = Get-Content -LiteralPath $receiptPath -Raw
+          & $targetShell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create([IO.File]::ReadAllText('scripts\install.ps1')))"
+          if ($LASTEXITCODE -ne 0) { throw "Idempotent iex re-run failed ($LASTEXITCODE)" }
+          if ((Get-Content -LiteralPath $receiptPath -Raw) -ne $beforeReceipt) { throw 'uv-receipt changed on idempotent re-run' }
+          if ((Get-Content -LiteralPath (Join-Path $canon '.sentinel') -Raw).Trim() -ne 'keep') { throw 'Sentinel overwritten' }
+
+          # 2b. README skill upgrade flow: delete canonical while keeping Junction, re-run restores canonical
+          Remove-Item -LiteralPath $canon -Recurse -Force
+          & $targetShell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Upgrade recovery re-run failed ($LASTEXITCODE)" }
+          if (-not (Test-Path -LiteralPath (Join-Path $canon 'SKILL.md'))) { throw 'Canonical SKILL.md not restored' }
+          if ((Get-Item -LiteralPath $claudeLink -Force).LinkType -ne 'Junction') { throw 'claude-code Junction lost on recovery' }
+          if (-not (Test-Path -LiteralPath (Join-Path $claudeLink 'SKILL.md'))) { throw 'claude-code SKILL.md unreadable after recovery' }
+
+          # 3. Remove CLI while keeping uv: verify existing uv is reused
+          Remove-Item -LiteralPath $cliExe -Force
+          Remove-Item -LiteralPath (Join-Path $toolsDir 'nwpu-campus') -Recurse -Force
+          $env:NWPU_CAMPUS_SKILL = 'none'
+          & $targetShell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
+          if ($LASTEXITCODE -ne 0) { throw "uv reuse install failed ($LASTEXITCODE)" }
+          if (-not (Test-Path -LiteralPath $cliExe)) { throw 'Missing nwpu-campus.exe after uv reuse' }

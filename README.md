@@ -39,15 +39,69 @@
 
 ## 快速开始
 
-> 只用命令行：完成 **1 → 2**；接入 AI 助手（推荐）：完成 **1 → 2 → 3**。
-
 ### 准备
 - **Chrome / Edge / Chromium / Brave** 任意一款（Windows 自带 Edge，无需另外下载浏览器）
-- **[Git](https://git-scm.com/downloads)**（Windows 可用 `winget install Git.Git`）
-- **[uv](https://docs.astral.sh/uv/getting-started/installation/)**：Python 工具安装器，会自动准备 Python 3.11+，无需单独安装 Python
+
+### 让 AI 帮你装（推荐）
+
+如果你已经在用 Claude Code / Codex / Cursor 等 AI 编程助手，直接把下面这段发给它即可（完成后只剩你自己执行登录）：
+
+```text
+请帮我安装西工大查询工具 nwpu-campus 和当前 AI 客户端的 Skill，仓库地址：https://github.com/Jerry2003sky/nwpu-campus
+总原则：只补缺，不重装、不覆盖、不卸载已有软件；不用 sudo/管理员权限；不单独安装浏览器、Git、Node、Python（uv 自动管理的 Python 除外）或 Playwright 浏览器。
+严禁事项：不要运行 nwpu-campus auth login、auth logout 或任何查询命令；不要读取、打印或索要我的学号、密码、短信验证码、idToken 或钥匙串。
+
+请按顺序操作：
+1. 先只读检查本机已有环境（nwpu-campus、uv、pipx 及 Python >= 3.11、node >= 22.20）并简要汇报，已有的直接复用。
+2. 缺少 CLI 时，用免 Git 的 https://github.com/Jerry2003sky/nwpu-campus/archive/refs/heads/main.zip 安装（优先复用已有 uv 或 pipx；两者都不可用再用 uv 官方脚本装 uv）；仅当 PyPI 依赖下载失败时用清华镜像 https://pypi.tuna.tsinghua.edu.cn/simple 重试一次。
+3. 只为当前正在使用的这一个客户端安装 Skill（判断不出先问我；目标目录已存在则跳过绝不覆盖）：若已有 Node.js 22.20+ 可运行 npx --yes skills add Jerry2003sky/nwpu-campus --skill nwpu-campus -g -a <claude-code|codex|cursor>；否则不要装 Node，直接把 main.zip 里的 skills/nwpu-campus/ 放到 ~/.agents/skills/nwpu-campus/（Codex 直接使用该目录无需链接；Claude Code / Cursor 建软链接指向它，Windows 用目录联接 Junction）并清理临时文件。
+4. 最后只运行 nwpu-campus --version 确认可用，提醒我自己到终端运行 nwpu-campus auth login 完成登录并新开对话。
+```
+
+---
+
+### 或者自己装
+
+#### 1. 一键安装 CLI 与 Skill（免 Git / 免 Node.js）
+
+脚本**只补缺、不重装**：会复用本机已有的 `nwpu-campus`、`uv` 或 `pipx`（仅未找到可用 `uv` 或 `pipx` + Python 3.11+ 时才自动安装 `uv`），**绝不覆盖已有目录，也不触碰登录与密码箱**。安装完 CLI 后会弹出编号菜单，由你自行勾选要接入的 AI 客户端（实存一份到 `~/.agents/skills/nwpu-campus/`，其余客户端放软链接 / Windows 目录联接）。
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/Jerry2003sky/nwpu-campus/main/scripts/install.sh | sh
+```
+
+```powershell
+# Windows PowerShell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Jerry2003sky/nwpu-campus/main/scripts/install.ps1 | iex"
+```
+
+> 可先点开审阅 [`scripts/install.sh`](scripts/install.sh) / [`scripts/install.ps1`](scripts/install.ps1)。拉取脚本与源码归档仍需访问 GitHub，首次补装 `uv` 还需访问 `astral.sh`。
 
 <details>
-<summary>还没装 uv？一行命令安装</summary>
+<summary>非交互指定客户端 / 国内 PyPI 镜像加速写法</summary>
+
+```bash
+# macOS / Linux：环境变量须写在管道后的 sh 之前（只装 CLI 可设 NWPU_CAMPUS_SKILL=none）
+curl -fsSL https://raw.githubusercontent.com/Jerry2003sky/nwpu-campus/main/scripts/install.sh | \
+  NWPU_CAMPUS_SKILL=claude-code,cursor UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple sh
+```
+
+```powershell
+# Windows PowerShell：先设环境变量再执行（仅复用 pipx 时镜像变量为 $env:PIP_INDEX_URL）
+$env:NWPU_CAMPUS_SKILL = "claude-code,cursor"
+$env:UV_DEFAULT_INDEX = "https://pypi.tuna.tsinghua.edu.cn/simple"
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Jerry2003sky/nwpu-campus/main/scripts/install.ps1 | iex"
+```
+
+*(注：`UV_DEFAULT_INDEX` 供 `uv` 使用，`PIP_INDEX_URL` 仅对 `pipx` 生效；二者仅加速 PyPI 依赖下载。)*
+
+</details>
+
+<details>
+<summary>手动分步安装（uv / pipx / 镜像 / 单独装 uv）</summary>
+
+如本机还没有 `uv`（会自动准备 Python 3.11+，装完重开终端）：
 
 ```bash
 # macOS / Linux
@@ -59,32 +113,23 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-安装完成后重新打开终端即可。
-
-</details>
-
-### 1. 安装 CLI
+然后安装 CLI（直接走 `main.zip`，无需安装 Git）：
 
 ```bash
-uv tool install git+https://github.com/Jerry2003sky/nwpu-campus.git
-```
+uv tool install https://github.com/Jerry2003sky/nwpu-campus/archive/refs/heads/main.zip
 
-> 若提示 `nwpu-campus: command not found`，重新打开终端或运行 `uv tool update-shell`。
-
-<details>
-<summary>国内 PyPI 镜像加速 / pipx 备选安装</summary>
-
-```bash
 # 仅加速 PyPI 依赖下载（拉取源码仍需访问 GitHub）
-uv tool install --default-index https://pypi.tuna.tsinghua.edu.cn/simple git+https://github.com/Jerry2003sky/nwpu-campus.git
+uv tool install --default-index https://pypi.tuna.tsinghua.edu.cn/simple https://github.com/Jerry2003sky/nwpu-campus/archive/refs/heads/main.zip
 
 # 或使用 pipx（需本机已有 Python 3.11+）
-pipx install git+https://github.com/Jerry2003sky/nwpu-campus.git
+pipx install https://github.com/Jerry2003sky/nwpu-campus/archive/refs/heads/main.zip
 ```
+
+若提示 `nwpu-campus: command not found`，重新打开终端或运行 `uv tool update-shell`。
 
 </details>
 
-### 2. 登录（约 30 天免重登）
+#### 2. 登录（约 30 天免重登）
 
 ```bash
 nwpu-campus auth login
@@ -96,9 +141,9 @@ nwpu-campus auth login
 
 登录后可运行 `nwpu-campus status`，确认输出中 `browser.found` 与 `auth.logged_in` 均为 `true`。
 
-### 3. 接入 AI 助手（推荐，只用命令行可跳过）
+#### 3. 接入 AI 助手（第 1 步已选可跳过）
 
-Skill 是给 AI 助手看的使用说明，装好后它会自动调用 `nwpu-campus` 并按你的习惯整理回答（需要 **Node.js 22.20+**）。将命令中的 `claude-code` 替换为你的客户端（如 `codex`、`cursor`，可重复 `-a` 指定多个）：
+如果第 1 步选了只装 CLI，或希望用 `npx skills` 统一托管升级（需要 **Node.js 22.20+**），将命令中的 `claude-code` 替换为你的客户端（如 `codex`、`cursor`，可重复 `-a` 指定多个）：
 
 ```bash
 npx skills add Jerry2003sky/nwpu-campus --skill nwpu-campus -g -a claude-code
@@ -107,12 +152,12 @@ npx skills add Jerry2003sky/nwpu-campus --skill nwpu-campus -g -a claude-code
 安装后**新开一个对话**，就可以直接用自然语言提问，也可以随时让 AI 记住你的常去楼栋和楼层偏好（例如“以后默认查长安校区，优先教西 D、B2 的 2–3 楼”）。
 
 <details>
-<summary>没有 Node.js？手动复制 Skill 目录</summary>
+<summary>没有 Node.js？手动放置 Skill 目录</summary>
 
-下载本仓库后，把 `skills/nwpu-campus/` 整个目录复制到对应客户端的 skills 目录即可：
-- Claude Code：`~/.claude/skills/nwpu-campus/`
-- Codex：`~/.agents/skills/nwpu-campus/`
-- Cursor：`~/.cursor/skills/nwpu-campus/`
+下载本仓库后，把 `skills/nwpu-campus/` 放到 `~/.agents/skills/nwpu-campus/`（Windows 为 `%USERPROFILE%\.agents\skills\nwpu-campus\`），再按需为其他客户端创建软链接 / Windows 目录联接（或直接复制）：
+- Claude Code：`~/.claude/skills/nwpu-campus/`（Windows：`%USERPROFILE%\.claude\skills\nwpu-campus\`）
+- Codex：`~/.agents/skills/nwpu-campus/`（直接使用实体目录，无需链接）
+- Cursor：`~/.cursor/skills/nwpu-campus/`（Windows：`%USERPROFILE%\.cursor\skills\nwpu-campus\`）
 
 </details>
 
@@ -185,7 +230,7 @@ nwpu-campus config show
 <details>
 <summary><strong>排障、升级与环境变量</strong></summary>
 
-- **升级到最新版**：`uv tool upgrade nwpu-campus` 与 `npx skills update -g`
+- **升级到最新版**：版本号更新后运行 `uv tool upgrade nwpu-campus`（强制拉取最新 `main`：`uv tool install --force --refresh https://github.com/Jerry2003sky/nwpu-campus/archive/refs/heads/main.zip`；`pipx` 用 `pipx install --force ...`）；Skill 若用 `npx skills` 装则跑 `npx skills update -g`，若用一键脚本装则只需删除 `~/.agents/skills/nwpu-campus/` 实体目录（保留客户端链接）后重跑安装脚本即可恢复更新
 - **调试日志**：在 `nwpu-campus` 后加 `--debug` 可向 `stderr` 输出脱敏 JSONL 步骤日志，例如 `nwpu-campus --debug rooms free --building 教西D`
 - **重置浏览器**：本地浏览器 Profile 卡死或异常时运行 `nwpu-campus system reset-browser`（不影响配置和业务缓存）
 - **自定义浏览器**：设置 `NWPU_CAMPUS_BROWSER` 指向 Chrome / Edge 可执行文件路径
@@ -210,7 +255,7 @@ uv tool uninstall nwpu-campus          # 或 pipx uninstall nwpu-campus
 npx skills remove -g nwpu-campus       # 若通过 npx skills 安装
 ```
 
-*(若 Skill 是手动复制安装的，请一并删除 `~/.claude/skills/nwpu-campus/`、`~/.agents/skills/nwpu-campus/` 或 `~/.cursor/skills/nwpu-campus/`。)*
+*(若通过一键脚本安装 Skill，请先删除已勾选客户端的链接 `~/.claude/skills/nwpu-campus`、`~/.cursor/skills/nwpu-campus`，再删除实体目录 `~/.agents/skills/nwpu-campus/`；Windows PowerShell 可依次对链接和实体目录执行 `Remove-Item`，`Remove-Item` 删目录联接不会误删实体目标；若是手工复制到客户端目录，也请一并删除对应副本。)*
 
 **第 3 步：删除本地残留目录**
 
