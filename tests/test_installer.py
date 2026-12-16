@@ -375,8 +375,14 @@ def test_install_sh_refuses_non_executable_cli_and_handles_aliased_skills_dir(tm
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX sh installer tests run on macOS/Linux")
 def test_install_sh_skips_prompt_without_ci_on_pipe_and_handles_pty_menu_and_sigint(tmp_path: Path) -> None:
+    import fcntl
     import pty
     import select
+    import termios
+
+    def _attach_ctty() -> None:
+        # On Linux, setsid() detaches /dev/tty until TIOCSCTTY explicitly binds fd 0 as controlling terminal.
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
     home = tmp_path / "home"
     stub_bin = tmp_path / "stub_bin"
@@ -403,6 +409,7 @@ def test_install_sh_skips_prompt_without_ci_on_pipe_and_handles_pty_menu_and_sig
         close_fds=True,
         env=env,
         start_new_session=True,
+        preexec_fn=_attach_ctty,
     )
     os.close(slave)
     buf = b""
@@ -443,6 +450,7 @@ def test_install_sh_skips_prompt_without_ci_on_pipe_and_handles_pty_menu_and_sig
         close_fds=True,
         env=env,
         start_new_session=True,
+        preexec_fn=_attach_ctty,
     )
     os.close(slave2)
     buf2 = b""
