@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 报告安全或隐私问题
+    url: https://github.com/Jerry2003sky/nwpu-campus/security/advisories/new
+    about: 如涉及凭据泄漏或安全边界隐患，请通过私密安全通道提交，切勿在公开 Issue 披露。

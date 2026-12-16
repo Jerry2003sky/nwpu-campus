@@ -1,0 +1,55 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "nwpu-campus"
+version = "0.1.0"
+description = "NWPU empty study rooms, commuter bus & course schedule queries — AI Agent Skill & CLI"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [
+    { name = "Jerry2003sky" },
+]
+keywords = ["nwpu", "campus", "cli", "ai-agent", "agent-skill", "education"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Education",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+    "playwright>=1.48",
+    "keyring>=25.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/Jerry2003sky/nwpu-campus"
+Repository = "https://github.com/Jerry2003sky/nwpu-campus"
+Issues = "https://github.com/Jerry2003sky/nwpu-campus/issues"
+Documentation = "https://github.com/Jerry2003sky/nwpu-campus/blob/main/docs/architecture.md"
+Changelog = "https://github.com/Jerry2003sky/nwpu-campus/releases"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+nwpu-campus = "nwpu_campus.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/nwpu_campus"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

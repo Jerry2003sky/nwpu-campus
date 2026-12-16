@@ -1,0 +1,25 @@
+name: 功能建议
+description: 提出新场景建议、交互体验优化或只读校内接口适配
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > 本项目坚持**严格只读**原则，仅接受信息查询、本地计算、跨平台兼容与 Skill/CLI 体验改进建议，**不接受**抢课、代点名、自动预约校车等写操作需求。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点
+      description: 描述你希望解决什么校园日常问题，或想复用哪一层能力。
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案（可选）
+      description: 如果已有思路或对应只读接口线索，欢迎补充（切勿粘贴个人真实抓包凭证）。
+    validations:
+      required: false
