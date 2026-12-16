@@ -233,4 +233,14 @@ Remove-Item -Recurse -Force "$env:LOCALAPPDATA\nwpu-campus"
 - 了解代码架构、复用 CLI 契约、零依赖 Python 模块或浏览器页内请求底座：见 **[`docs/architecture.md`](docs/architecture.md)**
 - 查阅西工大统一认证与 4 个校内业务系统的只读接口实测记录：见 **[`docs/nwpu-api.md`](docs/nwpu-api.md)**
 
+## 致谢与参考
+
+本项目代码独立实现，立项与接口调研阶段参考了以下校内开源项目的思路与公开文档，特此致谢：
+
+- [Lorcas-Zephyr/aoxiang-assistant](https://github.com/Lorcas-Zephyr/aoxiang-assistant)：参考了 30 天 `idToken` 单点登录流程、教务学生端接口整理与通勤校车接口结构
+- [Jungod1121/nwpu-jwxt](https://github.com/Jungod1121/nwpu-jwxt)：参考了外部启动本机浏览器 + CDP 页面内同源 `fetch()` 的通道思路，以及 AI Agent Skill 实践与部分教务接口验证
+- [qllokirin/nonebot-plugin-npu](https://github.com/qllokirin/nonebot-plugin-npu)：参考了空闲教室 REST 接口格式，以及纯 HTTP 逆向瑞数 6 路线的维护经验
+
+---
+
 开源许可：[MIT License](LICENSE) · 贡献指南与安全说明见 [CONTRIBUTING](.github/CONTRIBUTING.md) / [SECURITY](.github/SECURITY.md)。
